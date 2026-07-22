@@ -11,7 +11,7 @@ env:
   OCI_REPO: ghcr.io/${{ github.repository_owner }}/charts
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
