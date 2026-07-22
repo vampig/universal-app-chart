@@ -1,0 +1,21 @@
+{{- range $key, $cfg := .Values.components }}
+{{- if and $cfg.enabled (dig "pdb" "enabled" false $cfg) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "universal-app.componentName" (dict "root" $ "key" $key) }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" $key) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "universal-app.selectorLabels" (dict "root" $ "key" $key) | nindent 6 }}
+  {{- if hasKey $cfg.pdb "maxUnavailable" }}
+  maxUnavailable: {{ $cfg.pdb.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ $cfg.pdb.minAvailable | default 1 }}
+  {{- end }}
+{{- end }}
+{{- end }}

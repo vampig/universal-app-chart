@@ -1,0 +1,26 @@
+{{- range $key, $cfg := .Values.components }}
+{{- if $cfg.enabled }}
+{{- $ports := include "universal-app.servicePorts" (dict "root" $ "key" $key "cfg" $cfg) | trim }}
+{{- if $ports }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- $svcName := coalesce (dig "service" "nameOverride" "" $cfg) (include "universal-app.componentName" (dict "root" $ "key" $key)) }}
+  name: {{ $svcName }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" $key) | nindent 4 }}
+  {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" dict)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ dig "service" "type" "ClusterIP" $cfg }}
+  selector:
+    {{- include "universal-app.selectorLabels" (dict "root" $ "key" $key) | nindent 4 }}
+  ports:
+    {{- $ports | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

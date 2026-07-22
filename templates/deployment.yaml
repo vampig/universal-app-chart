@@ -1,0 +1,271 @@
+{{- range $key, $cfg := .Values.components }}
+{{- if $cfg.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "universal-app.componentName" (dict "root" $ "key" $key) }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" $key) | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" (merge (default dict $cfg.deploymentAnnotations) (default dict $.Values.global.extraDeploymentAnnotations))) | nindent 4 }}
+    {{- with $cfg.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if not (and $cfg.autoscaling $cfg.autoscaling.enabled) }}
+  {{- $replicas := 1 }}
+  {{- if hasKey $cfg "replicaCount" }}
+    {{- $replicas = $cfg.replicaCount }}
+  {{- end }}
+  replicas: {{ $replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "universal-app.selectorLabels" (dict "root" $ "key" $key) | nindent 6 }}
+  {{- include "universal-app.updateStrategy" (dict "root" $ "cfg" $cfg) | nindent 2 }}
+  template:
+    metadata:
+      labels:
+        {{- include "universal-app.podLabels" (dict "root" $ "key" $key "cfg" $cfg) | nindent 8 }}
+      annotations:
+        {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $cfg.annotations) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "universal-app.serviceAccountName" $ }}
+
+      {{- include "universal-app.imagePullSecrets" $ | nindent 6 }}
+      {{- include "universal-app.hostAliases" (dict "root" $ "cfg" $cfg) | nindent 6 }}
+      {{- include "universal-app.podSecurityContext" (dict "root" $ "cfg" $cfg) | nindent 6 }}
+      {{- include "universal-app.nodeSelector" (dict "root" $ "cfg" $cfg) | nindent 6 }}
+      {{- include "universal-app.tolerations" (dict "root" $ "cfg" $cfg) | nindent 6 }}
+      {{- include "universal-app.affinity" (dict "root" $ "cfg" $cfg) | nindent 6 }}
+
+      {{- if $cfg.terminationGracePeriod }}
+      terminationGracePeriodSeconds: {{ $cfg.terminationGracePeriod }}
+      {{- end }}
+
+      {{- /* -- init containers */ -}}
+      {{- if $cfg.initContainers }}
+      initContainers:
+        {{- range $cfg.initContainers }}
+        - name: {{ .name }}
+          image: {{ include "universal-app.image" (dict "root" $ "cfg" .) }}
+          imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" .) }}
+          {{- include "universal-app.securityContext" (dict "root" $ "cfg" .) | nindent 10 }}
+          {{- with .command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- $useEnvs := (ne (toString (default true .useComponentEnvs)) "false") }}
+          {{- if $useEnvs }}
+          {{- $initEnvFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $cfg "key" $key) | trim }}
+          {{- if $initEnvFrom }}
+          envFrom:
+            {{- $initEnvFrom | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- include "universal-app.resources" (dict "resources" .resources) | nindent 10 }}
+          {{- $pvcMounts := include "universal-app.pvcVolumeMounts" (dict "root" $ "key" $key) | trim }}
+          {{- $extraMounts := concat (default list $.Values.global.extraVolumeMounts) (default list .extraVolumeMounts) }}
+          {{- if or $pvcMounts $extraMounts }}
+          volumeMounts:
+            {{- if $pvcMounts }}
+            {{- $pvcMounts | nindent 12 }}
+            {{- end }}
+            {{- with $extraMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+
+      containers:
+        - name: {{ $key }}
+          image: {{ include "universal-app.image" (dict "root" $ "cfg" $cfg) }}
+          imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" $cfg) }}
+
+          {{- include "universal-app.securityContext" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+
+          {{- with $cfg.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- with $cfg.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- /* -- envFrom: ConfigMaps + Secrets + ExternalSecrets */ -}}
+          {{- $envFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $cfg "key" $key) | trim }}
+          {{- if $envFrom }}
+          envFrom:
+            {{- $envFrom | nindent 12 }}
+          {{- end }}
+
+          {{- if and $cfg.service $cfg.service.port }}
+          ports:
+            - name: {{ $cfg.service.portName | default $key }}
+              containerPort: {{ $cfg.service.port }}
+              protocol: {{ $cfg.service.protocol | default "TCP" }}
+          {{- end }}
+
+          {{- with $cfg.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- with $cfg.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- with $cfg.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- include "universal-app.resources" (dict "resources" $cfg.resources) | nindent 10 }}
+
+          {{- /* -- volumeMounts: PVC targets + global extra */ -}}
+          {{- $pvcMounts := include "universal-app.pvcVolumeMounts" (dict "root" $ "key" $key) | trim }}
+          {{- $extraMounts := concat (default list $.Values.global.extraVolumeMounts) (default list $cfg.extraVolumeMounts) }}
+          {{- if or $pvcMounts $extraMounts }}
+          volumeMounts:
+            {{- if $pvcMounts }}
+            {{- $pvcMounts | nindent 12 }}
+            {{- end }}
+            {{- with $extraMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+
+          {{- /* -- global sidecars */ -}}
+          {{- if $cfg.useGlobalSidecars }}
+          {{- $requestedKeys := splitList "," $cfg.useGlobalSidecars }}
+          {{- range $scKey, $sc := $.Values.global.sidecars }}
+            {{- if has $scKey $requestedKeys }}
+          - name: {{ $scKey }}
+            image: {{ include "universal-app.image" (dict "root" $ "cfg" $sc) }}
+            imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" $sc) }}
+            {{- include "universal-app.securityContext" (dict "root" $ "cfg" $sc) | nindent 12 }}
+            {{- with $sc.command }}
+            command:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with $sc.args }}
+            args:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- $scEnvFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $sc "key" $scKey) | trim }}
+            {{- if $scEnvFrom }}
+            envFrom:
+              {{- $scEnvFrom | nindent 14 }}
+            {{- end }}
+            {{- if and $sc.service $sc.service.port }}
+            ports:
+              - name: {{ $sc.service.portName | default $scKey }}
+                containerPort: {{ $sc.service.port }}
+                protocol: {{ $sc.service.protocol | default "TCP" }}
+            {{- end }}
+            {{- with $sc.livenessProbe }}
+            livenessProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with $sc.readinessProbe }}
+            readinessProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with $sc.startupProbe }}
+            startupProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- include "universal-app.resources" (dict "resources" $sc.resources) | nindent 12 }}
+            {{- $pvcMounts := include "universal-app.pvcVolumeMounts" (dict "root" $ "key" $key) | trim }}
+            {{- $extraMounts := concat (default list $.Values.global.extraVolumeMounts) (default list $sc.extraVolumeMounts) }}
+            {{- if or $pvcMounts $extraMounts }}
+            volumeMounts:
+              {{- if $pvcMounts }}
+              {{- $pvcMounts | nindent 14 }}
+              {{- end }}
+              {{- with $extraMounts }}
+              {{- toYaml . | nindent 14 }}
+              {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- end }}
+
+          {{- /* -- component-local sidecars */ -}}
+          {{- range $cfg.sidecars }}
+          - name: {{ .name }}
+            image: {{ include "universal-app.image" (dict "root" $ "cfg" .) }}
+            imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" .) }}
+            {{- include "universal-app.securityContext" (dict "root" $ "cfg" .) | nindent 12 }}
+            {{- with .command }}
+            command:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with .args }}
+            args:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- if .useComponentEnvs }}
+            {{- $scEnvFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $cfg "key" $key) | trim }}
+            {{- if $scEnvFrom }}
+            envFrom:
+              {{- $scEnvFrom | nindent 14 }}
+            {{- end }}
+            {{- end }}
+            {{- if and .service .service.port }}
+            ports:
+              - name: {{ .service.portName | default .name }}
+                containerPort: {{ .service.port }}
+                protocol: {{ .service.protocol | default "TCP" }}
+            {{- end }}
+            {{- with .livenessProbe }}
+            livenessProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with .readinessProbe }}
+            readinessProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with .startupProbe }}
+            startupProbe:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- include "universal-app.resources" (dict "resources" .resources) | nindent 12 }}
+            {{- $pvcMounts := include "universal-app.pvcVolumeMounts" (dict "root" $ "key" $key) | trim }}
+            {{- $extraMounts := concat (default list $.Values.global.extraVolumeMounts) (default list .extraVolumeMounts) }}
+            {{- if or $pvcMounts $extraMounts }}
+            volumeMounts:
+              {{- if $pvcMounts }}
+              {{- $pvcMounts | nindent 14 }}
+              {{- end }}
+              {{- with $extraMounts }}
+              {{- toYaml . | nindent 14 }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+
+      {{- /* -- volumes: PVC + global extra */ -}}
+      {{- $pvcVols := include "universal-app.pvcVolumes" (dict "root" $ "key" $key) | trim }}
+      {{- $extraVols := concat (default list $.Values.global.extraVolumes) (default list $cfg.extraVolumes) }}
+      {{- if or $pvcVols $extraVols }}
+      volumes:
+        {{- if $pvcVols }}
+        {{- $pvcVols | nindent 8 }}
+        {{- end }}
+        {{- with $extraVols }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+
+{{- end }}
+{{- end }}

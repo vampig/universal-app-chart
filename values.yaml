@@ -1,0 +1,838 @@
+# -------------------------------------------------------------------
+# GLOBAL - shared defaults inherited by all components, jobs, cronjobs.
+# Component-level keys always take priority over global ones.
+# -------------------------------------------------------------------
+global:
+  # -- Override chart's computed fullname (default: <release>-<chart>)
+  nameOverride: ""
+  fullnameOverride: ""
+
+  # -- Image defaults ------------------------------------------------
+  # Used when a component does not define its own image block.
+  # repository - full path including image name:
+  #   registry.example.com/myapp/fpm
+  image:
+    repository: "registry.example.com/myapp/app"
+    tag: "latest"
+    pullPolicy: ""   # IfNotPresent | Always | Never | "" → IfNotPresent
+
+  # -- Registry credentials (imagePullSecrets)
+  registryCreds: []
+  # - name: registry-pull-secret
+
+  # -- Rolling-update strategy defaults -----------------------------
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  # -- Node placement defaults ---------------------------------------
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # -- hostAliases injected into ALL pods (overridable per component)
+  hostAliases: []
+  # - ip: "192.168.1.100"
+  #   hostnames:
+  #     - "internal.example.com"
+
+  # -- Security contexts ---------------------------------------------
+  podSecurityContext: {}
+  # fsGroup: 33  # www-data
+  securityContext: {}
+  # runAsNonRoot: true
+  # runAsUser: 33
+
+  # -- Named global sidecars - injected into components by key
+  # useGlobalSidecars: "metrics-exporter,cloudsql-proxy"
+  sidecars: {}
+  # metrics-exporter:
+  #   image:
+  #     repository: prom/statsd-exporter
+  #     tag: "v0.26.0"
+  #     pullPolicy: ""
+  #   command: []
+  #   args: []
+  #   resources: {}
+  #   securityContext: {}
+  #   extraVolumeMounts: []
+  #   service:
+  #     portName: metrics
+  #     port: 9102
+  #     protocol: TCP
+  #   livenessProbe: {}
+  #   readinessProbe: {}
+  #   startupProbe: {}
+  #   envs: {}
+  #   secrets: {}
+  #   useGlobalEnvs: false
+  #   useGlobalSecrets: false
+  #   useGlobalExternalSecrets: false
+
+  # -- Extra metadata ------------------------------------------------
+  extraPodLabels: {}
+  extraDeploymentAnnotations: {}
+  extraAnnotations: {}
+  extraLabels: {}
+
+  # -- Extra volumes / mounts (appended to every pod) ----------------
+  extraVolumes: []
+  # - name: shared-tmp
+  #   emptyDir: {}
+  extraVolumeMounts: []
+  # - name: shared-tmp
+  #   mountPath: /tmp/shared
+
+  # -- Global envs → ConfigMap ---------------------------------------
+  # Rendered into <fullname>-global-env ConfigMap.
+  # Injected into a component when useGlobalEnvs: true.
+  envs: {}
+  # APP_ENV: production
+  # APP_DEBUG: "false"
+  # LOG_CHANNEL: stderr
+
+  # -- Global secrets (SOPS-encrypted values in repo) ----------------
+  # Rendered into <fullname>-global-secret Secret (type: Opaque).
+  # Injected into a component when useGlobalSecrets: true.
+  # Encrypt this file with: helm secrets enc values.yaml
+  secrets: {}
+  # DB_PASSWORD: "ENC[AES256_GCM,data:...,tag:...,type:str]"
+  # REDIS_PASSWORD: "ENC[AES256_GCM,data:...,tag:...,type:str]"
+
+
+  # -- Global ExternalSecrets (Vault\YC Lockbox + ESO) --------------------------
+  # Rendered when data[] is non-empty.
+  # Injected into a component when useGlobalExternalSecrets: true.
+  #
+  # path       - Vault KV path to the secret object shared by all entries.
+  #              Resolves remoteRef.key = path for every entry without
+  #              explicit remoteRef.key.
+  # keyUUID    - YC Lockbox secret UUID contains secret objects shared by all entries.
+  #              Resolves remoteRef.key = keyUUID for every entry without
+  #              explicit remoteRef.key.
+  # data[]     - list of secret mappings:
+  #   secretKey    required  - key name in the resulting k8s Secret
+  #   property     optional  - Vault\YC Lockbox field inside the object at path\UUID;
+  #                            defaults to secretKey if omitted
+  #   remoteRef    optional  - explicit Vault ref; overrides path\keyUUID entirely
+  #     key        full Vault\YC Lockbox object path\keyUUID (e.g. "secret/other/path", "e6q0ofok9spjg5imk2ke")
+  #     property   Vault\YC Lockbox field name inside that object
+  externalSecrets:
+    apiVersion: "external-secrets.io/v1beta1"  # v1 if ESO >= 1.0
+    provider: vault                            # vault | lockbox
+    secretStoreName: "vault-backend"           # e.g. "yc-lockbox-backend"
+    secretStoreKind: "ClusterSecretStore"      # SecretStore | ClusterSecretStore
+    refreshInterval: "1h"
+    targetSecretName: ""    # defaults to <fullname>-global-ext
+    path: ""                # e.g. "secret/myapp/prod"
+    keyUUID: ""             # e.g. "e6q2i2buh6sbmtthph94"
+    data: []
+    # - secretKey: DB_PASSWORD          # no remoteRef - uses path/keyUUID, property defaults to secretKey
+    # - secretKey: DB_PASSWORD
+    #   remoteRef:
+    #     property: postgres_password   # override field name only, path/keyUUID unchanged
+    # - secretKey: API_KEY
+    #   remoteRef:
+    #     key: secret/other/path        # override full path, property defaults to secretKey
+    # - secretKey: API_KEY_2
+    #   remoteRef:
+    #     key: secret/other/path        # override full path + field name
+    #     property: api_key
+    # - secretKey: API_KEY_LOCKBOX
+    #   remoteRef:
+    #     key: "e6q2i2buh6sbmkd49h26"   # override UUID, property defaults to secretKey
+
+
+# -------------------------------------------------------------------
+# SERVICE ACCOUNT
+# -------------------------------------------------------------------
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+
+
+# -------------------------------------------------------------------
+# PERSISTENT VOLUME CLAIMS
+# target: <key> - if key matches a component the PVC is automatically
+# mounted as a volume in that component's Deployment. Target can be multiple.
+# When target has multiple key, accessMode need to be "ReadWriteMany".
+# -------------------------------------------------------------------
+persistent: []
+# - name: laravel-storage
+#   target: fpm
+#   storageClass: standard
+#   accessMode: ReadWriteOnce
+#   size: 10Gi
+#   volumeMountPath: /var/www/app/storage
+#   subPath: ""
+#   existingClaim: ""
+# - name: existing-vol
+#   existingClaim: "my-pvc"  # requires target + volumeMountPath
+#   target: web
+#   volumeMountPath: /var/www/html/static
+# - name: laravel-shared-storage
+#   target: "fpm,websocket,worker-storage"
+#   storageClass: standard
+#   accessMode: ReadWriteMany
+#   volumeMountPath: /var/www/app/shared-storage
+
+
+# -------------------------------------------------------------------
+# COMPONENTS - each key becomes a Deployment + Service.
+# Resource name: <fullname>-<key>.
+# <key> can be anything: fpm, web, worker, horizon, websocket, etc.
+# Add any number of keys to generate extra Deployments without
+# touching any template files.
+# -------------------------------------------------------------------
+components:
+  # -- PHP-FPM backend ----------------------------------------------
+  fpm-example:
+    enabled: false
+    replicaCount: 1
+
+    # -- Deployment .metadata.annotations (e.g. reloader, ArgoCD)
+    deploymentAnnotations: {}
+    # reloader.stakater.com/auto: "true"
+
+    # -- Pod .metadata.annotations (e.g. Vault agent injector)
+    annotations: {}
+
+    # -- Extra pod labels for this component
+    labels: {}
+
+    # -- Image (falls back to global if empty) ---------------------
+    image:
+      repository: ""
+      tag: ""
+      pullPolicy: ""   # IfNotPresent | Always | Never | "" → global
+
+    command: []
+    args: []
+
+    updateStrategy: {}
+    # type: RollingUpdate
+    # rollingUpdate:
+    #   maxUnavailable: 0
+    #   maxSurge: 1
+
+    # -- Resources -------------------------------------------------
+    # Safety rule:
+    #   empty block           → requests = limits = {cpu: 50m, memory: 64Mi}
+    #   only requests defined → only requests rendered
+    #   only limits defined   → only limits rendered
+    #   both defined          → rendered as-is
+    resources: {}
+    # requests:
+    #   cpu: 200m
+    #   memory: 256Mi
+    # limits:
+    #   memory: 512Mi   # intentionally no cpu limit
+
+    terminationGracePeriod: ""
+
+    autoscaling:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 80
+      targetMemoryUtilizationPercentage: ""
+
+    pdb:
+      enabled: false
+      minAvailable: 1
+      # maxUnavailable: 1
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+    # -- hostAliases: if non-empty overrides global.hostAliases for this component
+    hostAliases: []
+
+    podSecurityContext: {}
+    securityContext: {}
+
+    # -- Component-local envs → <fullname>-<key>-env ConfigMap
+    envs: {}
+
+    # -- Component-local SOPS secrets → <fullname>-<key>-secret Secret
+    secrets: {}
+
+    useGlobalEnvs: false
+    useGlobalSecrets: false
+    useGlobalExternalSecrets: false
+
+    # -- Component-local ExternalSecret (same structure as global.externalSecrets)
+    # Rendered when data[] is non-empty.
+    externalSecrets:
+      apiVersion: ""                         # falls back to global.externalSecrets.apiVersion
+      provider: vault                        # falls back to global.externalSecrets.provider
+      secretStoreName: ""                    # falls back to global.externalSecrets.secretStoreName
+      secretStoreKind: "ClusterSecretStore"  # falls back to global.externalSecrets.secretStoreKind
+      refreshInterval: "1h"                  # falls back to global.externalSecrets.refreshInterval
+      targetSecretName: ""                   # defaults to <fullname>-<key>-ext
+      path: ""                               # falls back to global.externalSecrets.path
+      keyUUID: ""                            # falls back to global.externalSecrets.keyUUID
+      data: []
+      # - secretKey: COMPONENT_SECRET
+      #   property: component_secret
+
+    service:
+      nameOverride: ""  # defaults to <fullname>-<key>
+      type: ClusterIP
+      portName: fpm
+      port: 9000        # if null "~" - no port, no container port rendered
+      protocol: TCP     # TCP (default) | UDP | SCTP
+
+    livenessProbe: {}
+      # exec:
+      #   command: ["php-fpm-healthcheck"]
+      # initialDelaySeconds: 10
+      # periodSeconds: 30
+      # timeoutSeconds: 5
+      # failureThreshold: 3
+
+    readinessProbe: {}
+      # exec:
+      #   command: ["php-fpm-healthcheck"]
+      # initialDelaySeconds: 5
+      # periodSeconds: 10
+      # timeoutSeconds: 3
+      # failureThreshold: 3
+    
+    startupProbe: {}
+
+    # -- Comma-separated keys from global.sidecars to inject
+    useGlobalSidecars: "metrics-exporter,cloudsql-proxy"
+
+    # -- Component-local sidecars (list, each is a full container spec)
+    # By default do NOT inherit component envFrom - set useComponentEnvs: true to enable
+    sidecars: []
+    # - name: cloudsql-proxy
+    #   image:
+    #     repository: gcr.io/cloud-sql-connectors/cloud-sql-proxy
+    #     tag: "2.0"
+    #     pullPolicy: ""
+    #   command: []
+    #   args: []
+    #   resources: {}
+    #   securityContext: {}
+    #   extraVolumeMounts: []
+    #   service:
+    #     portName: metrics
+    #     port: 9102
+    #     protocol: TCP
+    #   livenessProbe: {}
+    #   readinessProbe: {}
+    #   startupProbe: {}
+    #   useComponentEnvs: false   # inherit parent component envFrom
+
+    # -- Init containers
+    # By default inherit component envFrom - set useComponentEnvs: false to disable
+    initContainers: []
+    # - name: wait-for-db
+    #   image:
+    #     repository: busybox
+    #     tag: "1.36"
+    #     pullPolicy: ""
+    #   command: ["sh", "-c", "until nc -z db 5432; do sleep 2; done"]
+    #   args: []
+    #   resources: {}
+    #   securityContext: {}
+    #   extraVolumeMounts: []
+    #   useComponentEnvs: true    # inherit parent component envFrom (default)
+
+    # -- Component-local extra volumes (merged with global.extraVolumes)
+    extraVolumes: []
+    # - name: config-vol
+    #   configMap:
+    #     name: my-config
+
+    # -- Component-local extra volumeMounts (merged with global.extraVolumeMounts)
+    extraVolumeMounts: []
+    # - name: config-vol
+    #   mountPath: /etc/myapp/config
+
+  # -- Nginx web / static -------------------------------------------
+  web-example:
+    enabled: false
+    replicaCount: 1
+
+    deploymentAnnotations: {}
+    annotations: {}
+    labels: {}
+
+    image:
+      repository: ""
+      tag: ""
+      pullPolicy: ""
+
+    command: []
+    args: []
+    updateStrategy: {}
+    resources: {}
+
+    terminationGracePeriod: ""
+
+    autoscaling:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 80
+      targetMemoryUtilizationPercentage: ""
+
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    hostAliases: []
+
+    podSecurityContext: {}
+    securityContext: {}
+
+    envs: {}
+    secrets: {}
+
+    useGlobalEnvs: false
+    useGlobalSecrets: false
+    useGlobalExternalSecrets: false
+
+    externalSecrets:
+      provider: ""
+      secretStoreName: ""
+      secretStoreKind: "ClusterSecretStore"
+      refreshInterval: "1h"
+      targetSecretName: ""
+      path: ""
+      keyUUID: ""
+      data: []
+
+    service: 
+      nameOverride: ""
+      type: ClusterIP
+      portName: http
+      port: 8080
+
+    livenessProbe: {}
+      # httpGet:
+      #   path: /_health
+      #   port: 8080
+      # initialDelaySeconds: 5
+      # periodSeconds: 30
+      # timeoutSeconds: 3
+      # failureThreshold: 3
+
+    readinessProbe: {}
+    startupProbe: {}
+
+    useGlobalSidecars: ""
+    sidecars: []
+    initContainers: []
+
+    extraVolumes: []
+    extraVolumeMounts: []
+
+  # -- Queue worker -------------------------------------------------
+  # Add worker-priority, worker-emails, etc. as sibling keys to get
+  # additional worker Deployments with different args/resources.
+  worker-example:
+    enabled: false
+    replicaCount: 1
+
+    deploymentAnnotations: {}
+    annotations: {}
+    labels: {}
+
+    image:
+      repository: ""
+      tag: ""
+      pullPolicy: ""
+
+    command: ["php", "artisan"]
+    args: ["queue:work", "--sleep=3", "--tries=3"]
+
+    updateStrategy:
+      type: Recreate   # Recreate is safer for queue workers
+
+    resources: {}
+
+    terminationGracePeriod: ""
+
+    autoscaling:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+      targetMemoryUtilizationPercentage: ""
+
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    hostAliases: []
+
+    podSecurityContext: {}
+    securityContext: {}
+
+    envs: {}
+    secrets: {}
+
+    useGlobalEnvs: false
+    useGlobalSecrets: false
+    useGlobalExternalSecrets: false
+
+    externalSecrets:
+      provider: ""
+      secretStoreName: ""
+      secretStoreKind: "ClusterSecretStore"
+      refreshInterval: "1h"
+      targetSecretName: ""
+      path: ""
+      keyUUID: ""
+      data: []
+
+    service: {}
+    # nameOverride: ""
+    # type: ClusterIP
+    # portName: metrics
+    # port: 9091
+
+    livenessProbe: {}
+    readinessProbe: {}
+    startupProbe: {}
+
+    useGlobalSidecars: ""
+    sidecars: []
+    initContainers: []
+
+    extraVolumes: []
+    extraVolumeMounts: []
+
+
+# -------------------------------------------------------------------
+# INGRESS - dictionary-style, same pattern as components.
+# Each key = one Ingress resource, name = <fullname>-<key>.
+# Default backend service: <fullname>-web (overridable per path).
+# -------------------------------------------------------------------
+ingress:
+  # -- Public-facing ingress ----------------------------------------
+  public:
+    enabled: false
+    ingressClassName: ""
+    # -- Annotations are controller-specific; examples for ingress-nginx:
+    annotations: {}
+    # nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+    labels: {}
+    tls: []
+    # - secretName: myapp-tls
+    #   hosts:
+    #     - myapp.example.com
+    rules: []
+    # - host: myapp.example.com
+    #   paths:
+    #     - path: /
+    #       pathType: Prefix
+    #       serviceName: ""   # defaults to <fullname>-web
+    #       servicePort: 8080
+
+  # -- Internal / admin ingress -------------------------------------
+  internal:
+    enabled: false
+    ingressClassName: ""
+    annotations: {}
+    # nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8"
+    labels: {}
+    tls: []
+    rules: []
+    # - host: myapp-internal.example.com
+    #   paths:
+    #     - path: /horizon
+    #       pathType: Prefix
+    #       serviceName: ""
+    #       servicePort: 8080
+
+
+# -------------------------------------------------------------------
+# GATEWAY API - application-level routing resources, dictionary-style.
+# Requires Gateway API CRDs installed and a Gateway resource created.
+# Each key = one route resource, name = <fullname>-<key>.
+#
+# Supported kinds and their apiVersions:
+#   HTTPRoute  → gateway.networking.k8s.io/v1
+#   GRPCRoute  → gateway.networking.k8s.io/v1
+#   TCPRoute   → gateway.networking.k8s.io/v1alpha2
+#   TLSRoute   → gateway.networking.k8s.io/v1alpha2
+#   UDPRoute   → gateway.networking.k8s.io/v1alpha2
+# apiVersion is resolved automatically based on kind.
+# -------------------------------------------------------------------
+gateway:
+  # -- HTTP public route ------------------------------------------
+  public:
+    enabled: false
+    kind: HTTPRoute   # HTTPRoute | GRPCRoute | TCPRoute | TLSRoute | UDPRoute
+    labels: {}
+    annotations: {}
+    parentRef:
+      name: envoy-gateway
+      namespace: ""       # omit if same namespace
+      sectionName: ""     # optional: target specific listener
+    hostnames: []
+    # - myapp.example.com
+    rules: []
+    # HTTPRoute example:
+    # - matches:
+    #     - path:
+    #         type: PathPrefix
+    #         value: /
+    #       headers:
+    #         - name: x-env
+    #           value: prod
+    #   filters:
+    #     - type: RequestHeaderModifier
+    #       requestHeaderModifier:
+    #         add:
+    #           - name: x-forwarded-host
+    #             value: myapp.example.com
+    #   backendRefs:
+    #     - name: ""      # defaults to <fullname>-web
+    #       port: 8080
+    #       weight: 1
+
+  # -- gRPC route -------------------------------------------------
+  grpc:
+    enabled: false
+    kind: GRPCRoute
+    labels: {}
+    annotations: {}
+    parentRef:
+      name: envoy-gateway
+      namespace: ""
+      sectionName: ""
+    hostnames: []
+    # - grpc.example.com
+    rules: []
+    # - matches:
+    #     - method:
+    #         service: myapp.v1.MyService
+    #         method: GetData
+    #   backendRefs:
+    #     - name: ""
+    #       port: 9090
+    #       weight: 1
+
+  # -- TCP route --------------------------------------------------
+  tcp:
+    enabled: false
+    kind: TCPRoute
+    labels: {}
+    annotations: {}
+    parentRef:
+      name: envoy-gateway
+      namespace: ""
+      sectionName: ""
+    rules: []
+    # - backendRefs:
+    #     - name: ""
+    #       port: 5432
+
+
+# -------------------------------------------------------------------
+# CILIUM NETWORK POLICY
+# Creates a CiliumNetworkPolicy resource for the release.
+# Controls ingress and egress traffic at the endpoint level.
+#
+# Ingress defaults (when allowExternal: false):
+#   - host and remote-node entities always allowed
+#   - same-namespace pods always allowed (via io.kubernetes.pod.namespace label)
+#   - kube-system namespace always allowed
+#
+# Egress controlled by egressProfile:
+#   none  - default-deny, use extraEgress for explicit rules
+#   world - internet + intra-cluster traffic allowed
+#   all   - all destinations allowed
+# -------------------------------------------------------------------
+ciliumNetworkPolicy:
+  enabled: false
+
+  # -- Allow ingress from any source (entity: all).
+  # If false - only explicitly allowed sources can reach this service.
+  allowExternal: false
+
+  # -- Label that marks a pod as allowed to send traffic to this service.
+  # Used together with allowLabeledFromNamespaces.
+  allowTrafficLabel: "cilium.defaults.traffic/allow: \"true\""
+
+  # -- Namespaces from which pods labeled with allowTrafficLabel are allowed.
+  # Explicitly list all trusted namespaces - no hardcoded defaults.
+  allowLabeledFromNamespaces: []
+  # - infra
+  # - monitoring
+  # - ingress-nginx
+
+  # -- Egress profile controls outbound traffic behavior:
+  #   none  - default-deny, no egress allowed (use extraEgress for explicit rules)
+  #   world - allow external internet + intra-cluster traffic
+  #   all   - allow all egress destinations
+  egressProfile: none
+
+  # -- Allow ingress from pods in specific namespaces (by namespace name).
+  ingressNSMatchName: []
+  # - example-service-prod
+  # - api-app-prod
+
+  # -- Allow ingress from pods matching specific labels in other namespaces.
+  ingressPodMatchLabels: {}
+  # app.kubernetes.io/part-of:
+  #   - ingress-nginx
+  # app.kubernetes.io/instance:
+  #   - prometheus
+  #   - loki
+
+  # -- Extra ingress rules appended to the policy.
+  extraIngress: []
+  # - fromEndpoints:
+  #     - matchLabels:
+  #         kubernetes.io/metadata.name: infra
+  #       matchExpressions:
+  #         - key: app.kubernetes.io/instance
+  #           operator: In
+  #           values:
+  #             - prometheus
+  #   toPorts:
+  #     - ports:
+  #         - port: "8091"
+  #           protocol: TCP
+
+  # -- Extra egress rules appended on top of egressProfile.
+  extraEgress: []
+  # - toEndpoints:
+  #     - matchLabels:
+  #         io.kubernetes.pod.namespace: kube-system
+  #         k8s-app: kube-dns
+  #   toPorts:
+  #     - ports:
+  #         - port: "53"
+  #           protocol: UDP
+  #       rules:
+  #         dns:
+  #           - matchPattern: "*"
+  # - toEndpoints:
+  #     - matchLabels:
+  #         io.kubernetes.pod.namespace: opensearch
+  #   toPorts:
+  #     - ports:
+  #         - port: "9200"
+  #           protocol: TCP
+
+
+# -------------------------------------------------------------------
+# MIGRATIONS - Helm hook Job (pre-upgrade + pre-install).
+# Compatible with ArgoCD hooks.
+# 
+# By default injects standard Helm hook annotations automatically.
+# If annotations block is non-empty - predefined hooks are suppressed,
+# allowing external management (e.g. ArgoCD hooks).
+# Migration dependencies inherit the same annotations (with -5 weight offset when predefined).
+# -------------------------------------------------------------------
+migrations:
+  enabled: false
+
+  hookWeight: "" # defaults: -5
+  hookDeletePolicy: "" # defaults: before-hook-creation,hook-succeeded 
+  
+  # -- Define your own hooks annotations (e.g. argocd.argoproj.io/sync-wave, etc.)
+  annotations: {}
+
+  image:
+    repository: ""
+    tag: ""
+    pullPolicy: ""
+
+  command: ["php", "artisan"]
+  args: ["migrate", "--force"]
+
+  restartPolicy: Never
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  hostAliases: []
+
+  resources: {}
+
+  envs: {}
+  secrets: {}
+
+  useGlobalEnvs: false
+  useGlobalSecrets: false
+  useGlobalExternalSecrets: false
+
+  externalSecrets:
+    apiVersion: ""
+    provider: ""
+    secretStoreName: ""
+    secretStoreKind: "ClusterSecretStore"
+    refreshInterval: "1h"
+    targetSecretName: ""
+    path: ""
+    keyUUID: ""
+    data: []
+
+
+# -------------------------------------------------------------------
+# CRONJOBS - periodic jobs (scheduler, reports, cleanup, etc.)
+# <key> can be anything - each key becomes a separate CronJob.
+# Add any number of keys without touching templates.
+# -------------------------------------------------------------------
+cronjobs: {}
+# scheduler:
+#   enabled: false
+#   schedule: "* * * * *"
+#   command: ["php", "artisan"]
+#   args: ["schedule:run", "--no-interaction"]
+#   concurrencyPolicy: Forbid          # Allow | Forbid | Replace
+#   restartPolicy: OnFailure
+#   backoffLimit: 2
+#   startingDeadlineSeconds: 60
+#   ttlSecondsAfterFinished: 3600
+#   successfulJobsHistoryLimit: 3
+#   failedJobsHistoryLimit: 1
+#   activeDeadlineSeconds: 120
+#   image:
+#     repository: ""
+#     tag: ""
+#     pullPolicy: ""
+#   nodeSelector: {}
+#   tolerations: []
+#   affinity: {}
+#   hostAliases: []
+#   resources: {}
+#   envs: {}
+#   secrets: {}
+#   useGlobalEnvs: false
+#   useGlobalSecrets: false
+#   useGlobalExternalSecrets: false
+#   externalSecrets:
+#     apiVersion: ""
+#     provider: ""
+#     secretStoreName: ""
+#     secretStoreKind: "ClusterSecretStore"
+#     refreshInterval: "1h"
+#     targetSecretName: ""
+#     path: ""
+#     keyUUID: ""
+#     data: []
+

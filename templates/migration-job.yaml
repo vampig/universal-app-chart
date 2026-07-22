@@ -1,0 +1,69 @@
+{{- if .Values.migrations.enabled }}
+{{- $mg := .Values.migrations }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "universal-app.fullname" . }}-migrations
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- if $mg.annotations }}
+    {{- /* custom annotations defined — helm hook annotations are suppressed */}}
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $mg.annotations) | nindent 4 }}
+    {{- else }}
+    {{- /* no custom annotations — use default helm hook annotations */}}
+    "helm.sh/hook": pre-upgrade,pre-install
+    "helm.sh/hook-weight": {{ $mg.hookWeight | default "-5" | quote }}
+    "helm.sh/hook-delete-policy": {{ $mg.hookDeletePolicy | default "before-hook-creation,hook-succeeded" | quote }}
+    {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" dict)) }}
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- end }} 
+spec:
+  backoffLimit: {{ $mg.backoffLimit | default 3 }}
+  {{- if $mg.activeDeadlineSeconds }}
+  activeDeadlineSeconds: {{ $mg.activeDeadlineSeconds }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "universal-app.selectorLabels" (dict "root" $ "key" "migrations") | nindent 8 }}
+        {{- with .Values.global.extraPodLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      restartPolicy: {{ $mg.restartPolicy | default "Never" }}
+      serviceAccountName: {{ include "universal-app.serviceAccountName" . }}
+
+      {{- include "universal-app.imagePullSecrets" . | nindent 6 }}
+      {{- include "universal-app.hostAliases" (dict "root" $ "cfg" $mg) | nindent 6 }}
+      {{- include "universal-app.podSecurityContext" (dict "root" $ "cfg" $mg) | nindent 6 }}
+      {{- include "universal-app.nodeSelector" (dict "root" $ "cfg" $mg) | nindent 6 }}
+      {{- include "universal-app.tolerations" (dict "root" $ "cfg" $mg) | nindent 6 }}
+      {{- include "universal-app.affinity" (dict "root" $ "cfg" $mg) | nindent 6 }}
+
+      containers:
+        - name: migrations
+          image: {{ include "universal-app.image" (dict "root" $ "cfg" $mg) }}
+          imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" $mg) }}
+
+          {{- with $mg.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- with $mg.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+
+          {{- $envFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $mg "key" "migrations") | trim }}
+          {{- if $envFrom }}
+          envFrom:
+            {{- $envFrom | nindent 12 }}
+          {{- end }}
+
+          {{- include "universal-app.resources" (dict "resources" $mg.resources) | nindent 10 }}
+{{- end }}

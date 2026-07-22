@@ -1,0 +1,21 @@
+apiVersion: v2
+name: universal-app-chart
+description: Universal Helm chart for multicomponent application + web frontend
+type: application
+version: 1.0.5
+appVersion: "1.0.5"
+keywords:
+  - api
+  - fastapi
+  - websocket
+  - nginx
+  - frontend
+home: https://github.com/vampig/universal-app-chart
+sources:
+  - https://github.com/vampig/universal-app-chart
+maintainers:
+  - name: vampig
+    email: vampig@gmail.com
+    url: https://github.com/vampig
+annotations:
+  licenses: Apache-2.0

@@ -1,0 +1,183 @@
+{{- if .Values.migrations.enabled }}
+{{- $mg := .Values.migrations }}
+{{- $fullname := include "universal-app.fullname" . }}
+
+{{- /* -- Determine hook annotations ---------------------------------
+     If migrations.annotations is defined - helm hook annotations are suppressed.
+     If empty - standard Helm hook annotations are used.
+     Deps get the same annotations with predefined hookWeight - 5 offset.
+*/}}
+{{- $useCustomAnnotations := $mg.annotations }}
+{{- $depsAnnotations := dict }}
+{{- if $useCustomAnnotations }}
+  {{- $depsAnnotations = $mg.annotations }}
+{{- else }}
+  {{- $depsWeight := int (sub (int ($mg.hookWeight | default "-5")) 5) }}
+  {{- $depsAnnotations = dict
+    "helm.sh/hook" "pre-upgrade,pre-install"
+    "helm.sh/hook-weight" (toString $depsWeight)
+    "helm.sh/hook-delete-policy" ($mg.hookDeletePolicy | default "before-hook-creation,hook-succeeded")
+  }}
+{{- end }}
+
+{{/* -- global ConfigMap (migration dep) ---------------------------- */}}
+{{- if and $mg.useGlobalEnvs .Values.global.envs }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-global-env-migrations-dep
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+data:
+  {{- toYaml .Values.global.envs | nindent 2 }}
+{{- end }}
+
+{{/* -- global Secret (migration dep) ------------------------------- */}}
+{{- if and $mg.useGlobalSecrets .Values.global.secrets }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $fullname }}-global-secret-migrations-dep
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+type: Opaque
+stringData:
+  {{- toYaml .Values.global.secrets | nindent 2 }}
+{{- end }}
+
+{{/* -- global ExternalSecret (migration dep) -------------------- */}}
+{{- if and $mg.useGlobalExternalSecrets $.Values.global.externalSecrets.data }}
+---
+apiVersion: {{ $.Values.global.externalSecrets.apiVersion }}
+kind: ExternalSecret
+metadata:
+  name: {{ $fullname }}-global-ext-migrations-dep
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+spec:
+  refreshInterval: {{ $.Values.global.externalSecrets.refreshInterval | default "1h" }}
+  secretStoreRef:
+    name: {{ $.Values.global.externalSecrets.secretStoreName }}
+    kind: {{ $.Values.global.externalSecrets.secretStoreKind | default "ClusterSecretStore" }}
+  target:
+    name: {{ coalesce $.Values.global.externalSecrets.targetSecretName (printf "%s-global-ext" $fullname) }}
+    creationPolicy: Owner
+  data:
+    {{- $provider := default "vault" $.Values.global.externalSecrets.provider }}
+    {{- range $.Values.global.externalSecrets.data }}
+    - secretKey: {{ .secretKey }}
+      remoteRef:
+        {{- if and .remoteRef .remoteRef.key }}
+        key: {{ .remoteRef.key }}
+        property: {{ coalesce .remoteRef.property .secretKey }}
+        {{- else if and .remoteRef .remoteRef.property }}
+        {{- if eq $provider "lockbox" }}
+        key: {{ $.Values.global.externalSecrets.keyUUID }}
+        {{- else }}
+        key: {{ $.Values.global.externalSecrets.path }}
+        {{- end }}
+        property: {{ .remoteRef.property }}
+        {{- else }}
+        {{- if eq $provider "lockbox" }}
+        key: {{ $.Values.global.externalSecrets.keyUUID }}
+        {{- else }}
+        key: {{ $.Values.global.externalSecrets.path }}
+        {{- end }}
+        property: {{ .secretKey }}
+        {{- end }}
+    {{- end }}
+{{- end }}
+
+{{/* -- migrations local ConfigMap (migration dep) ------------------- */}}
+{{- if $mg.envs }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-migrations-env-migrations-dep
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+data:
+  {{- toYaml $mg.envs | nindent 2 }}
+{{- end }}
+
+{{/* -- migrations local Secret (migration dep) ---------------------- */}}
+{{- if $mg.secrets }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $fullname }}-migrations-secret-migrations-dep
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+type: Opaque
+stringData:
+  {{- toYaml $mg.secrets | nindent 2 }}
+{{- end }}
+
+{{/* -- migrations local ExternalSecret (migration dep) ---------- */}}
+{{- if dig "externalSecrets" "data" list $mg }}
+---
+apiVersion: {{ coalesce $mg.externalSecrets.apiVersion $.Values.global.externalSecrets.apiVersion }}
+kind: ExternalSecret
+metadata:
+  name: {{ $fullname }}-migrations-ext-migrations-dep
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "universal-app.fullAnnotations" (dict "root" $ "local" $depsAnnotations) | nindent 4 }}
+spec:
+  refreshInterval: {{ coalesce $mg.externalSecrets.refreshInterval $.Values.global.externalSecrets.refreshInterval "1h" }}
+  secretStoreRef:
+    name: {{ coalesce $mg.externalSecrets.secretStoreName $.Values.global.externalSecrets.secretStoreName }}
+    kind: {{ coalesce $mg.externalSecrets.secretStoreKind $.Values.global.externalSecrets.secretStoreKind "ClusterSecretStore" }}
+  target:
+    name: {{ coalesce $mg.externalSecrets.targetSecretName (printf "%s-migrations-ext" $fullname) }}
+    creationPolicy: Owner
+  data:
+    {{- $provider := coalesce $mg.externalSecrets.provider $.Values.global.externalSecrets.provider "vault" }}
+    {{- $path := coalesce $mg.externalSecrets.path $.Values.global.externalSecrets.path }}
+    {{- $keyUUID := coalesce $mg.externalSecrets.keyUUID $.Values.global.externalSecrets.keyUUID }}
+    {{- range $mg.externalSecrets.data }}
+    - secretKey: {{ .secretKey }}
+      remoteRef:
+        {{- if and .remoteRef .remoteRef.key }}
+        key: {{ .remoteRef.key }}
+        property: {{ coalesce .remoteRef.property .secretKey }}
+        {{- else if and .remoteRef .remoteRef.property }}
+        {{- if eq $provider "lockbox" }}
+        key: {{ $keyUUID }}
+        {{- else }}
+        key: {{ $path }}
+        {{- end }}
+        property: {{ .remoteRef.property }}
+        {{- else }}
+        {{- if eq $provider "lockbox" }}
+        key: {{ $keyUUID }}
+        {{- else }}
+        key: {{ $path }}
+        {{- end }}
+        property: {{ .secretKey }}
+        {{- end }}
+    {{- end }}
+{{- end }}
+
+{{- end }}

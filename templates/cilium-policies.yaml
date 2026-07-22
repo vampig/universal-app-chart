@@ -1,0 +1,77 @@
+{{- if .Values.ciliumNetworkPolicy.enabled }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "universal-app.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "cilium") | nindent 4 }}
+  {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" dict)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  endpointSelector: {}
+  {{- if or (ne .Values.ciliumNetworkPolicy.egressProfile "none") .Values.ciliumNetworkPolicy.extraEgress }}
+  egress:
+    {{- if eq .Values.ciliumNetworkPolicy.egressProfile "all" }}
+    - toEntities:
+        - all
+    {{- else if eq .Values.ciliumNetworkPolicy.egressProfile "world" }}
+    - toEntities:
+        - world
+    - toEntities:
+        - cluster
+    {{- end }}
+    {{- with .Values.ciliumNetworkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+  ingress:
+  {{- if .Values.ciliumNetworkPolicy.allowExternal }}
+    - fromEntities:
+        - all
+  {{- else }}
+    - fromEntities:
+        - host
+        - remote-node
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+    {{- /* -- green-light namespaces: allow labeled traffic from listed namespaces */}}
+    {{- range .Values.ciliumNetworkPolicy.allowLabeledFromNamespaces }}
+    - fromEndpoints:
+        - matchLabels:
+            {{ $.Values.ciliumNetworkPolicy.allowTrafficLabel }}
+            io.kubernetes.pod.namespace: {{ . | quote }}
+    {{- end }}
+    {{- if or .Values.ciliumNetworkPolicy.ingressNSMatchName .Values.ciliumNetworkPolicy.ingressPodMatchLabels }}
+    - fromEndpoints:
+      {{- if .Values.ciliumNetworkPolicy.ingressNSMatchName }}
+        - matchExpressions:
+            - key: io.kubernetes.pod.namespace
+              operator: In
+              values:
+                {{- range .Values.ciliumNetworkPolicy.ingressNSMatchName }}
+                - {{ . | quote }}
+                {{- end }}
+      {{- end }}
+      {{- range $labelKey, $labelValues := .Values.ciliumNetworkPolicy.ingressPodMatchLabels }}
+        - matchExpressions:
+            - key: {{ $labelKey | quote }}
+              operator: In
+              values:
+                {{- range $labelValues }}
+                - {{ . | quote }}
+                {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- with .Values.ciliumNetworkPolicy.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

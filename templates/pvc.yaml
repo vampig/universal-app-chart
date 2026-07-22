@@ -1,0 +1,33 @@
+{{- range .Values.persistent }}
+{{- if .existingClaim }}
+  {{- if not .target }}
+    {{- fail (printf "PVC '%s': target is required when existingClaim is set" .name) }}
+  {{- end }}
+  {{- if not .volumeMountPath }}
+    {{- fail (printf "PVC '%s': volumeMountPath is required when existingClaim is set" .name) }}
+  {{- end }}
+{{- else }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "universal-app.fullname" $ }}-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- $labelKey := coalesce .target .name }}
+    {{- include "universal-app.labels" (dict "root" $ "key" $labelKey) | nindent 4 }}
+  {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" dict)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    - {{ .accessMode | default "ReadWriteOnce" }}
+  {{- if .storageClass }}
+  storageClassName: {{ .storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .size | default "1Gi" }}
+{{- end }}
+{{- end }}

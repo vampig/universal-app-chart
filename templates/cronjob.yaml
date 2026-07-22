@@ -1,0 +1,73 @@
+{{- range $key, $cfg := .Values.cronjobs }}
+{{- if $cfg.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "universal-app.fullname" $ }}-cron-{{ $key }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" "scheduler") | nindent 4 }}
+  {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" dict)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  schedule: {{ $cfg.schedule | quote }}
+  concurrencyPolicy: {{ $cfg.concurrencyPolicy | default "Forbid" }}
+  {{- if $cfg.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ $cfg.startingDeadlineSeconds }}
+  {{- end }}
+  successfulJobsHistoryLimit: {{ $cfg.successfulJobsHistoryLimit | default 3 }}
+  failedJobsHistoryLimit: {{ $cfg.failedJobsHistoryLimit | default 1 }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ $cfg.backoffLimit | default 2 }}
+      {{- if $cfg.activeDeadlineSeconds }}
+      activeDeadlineSeconds: {{ $cfg.activeDeadlineSeconds }}
+      {{- end }}
+      {{- if $cfg.ttlSecondsAfterFinished }}
+      ttlSecondsAfterFinished: {{ $cfg.ttlSecondsAfterFinished }}
+      {{- end }}
+      template:
+        metadata:
+          labels:
+            {{- include "universal-app.selectorLabels" (dict "root" $ "key" $key) | nindent 12 }}
+            {{- with $.Values.global.extraPodLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        spec:
+          restartPolicy: {{ $cfg.restartPolicy | default "OnFailure" }}
+          serviceAccountName: {{ include "universal-app.serviceAccountName" $ }}
+
+          {{- include "universal-app.imagePullSecrets" $ | nindent 10 }}
+          {{- include "universal-app.hostAliases" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+          {{- include "universal-app.podSecurityContext" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+          {{- include "universal-app.nodeSelector" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+          {{- include "universal-app.tolerations" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+          {{- include "universal-app.affinity" (dict "root" $ "cfg" $cfg) | nindent 10 }}
+
+          containers:
+            - name: {{ $key }}
+              image: {{ include "universal-app.image" (dict "root" $ "cfg" $cfg) }}
+              imagePullPolicy: {{ include "universal-app.pullPolicy" (dict "root" $ "cfg" $cfg) }}
+
+              {{- with $cfg.command }}
+              command:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+
+              {{- with $cfg.args }}
+              args:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+
+              {{- $envFrom := include "universal-app.envFrom" (dict "root" $ "cfg" $cfg "key" $key) | trim }}
+              {{- if $envFrom }}
+              envFrom:
+                {{- $envFrom | nindent 16 }}
+              {{- end }}
+
+              {{- include "universal-app.resources" (dict "resources" $cfg.resources) | nindent 14 }}
+{{- end }}
+{{- end }}

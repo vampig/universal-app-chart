@@ -1,0 +1,60 @@
+{{- range $key, $gw := .Values.gateway }}
+{{- if $gw.enabled }}
+{{- $apiVersion := "gateway.networking.k8s.io/v1alpha2" }}
+{{- if or (eq $gw.kind "HTTPRoute") (eq $gw.kind "GRPCRoute") }}
+  {{- $apiVersion = "gateway.networking.k8s.io/v1" }}
+{{- end }}
+---
+apiVersion: {{ $apiVersion }}
+kind: {{ $gw.kind | default "HTTPRoute" }}
+metadata:
+  name: {{ include "universal-app.fullname" $ }}-{{ $key }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "universal-app.labels" (dict "root" $ "key" $key) | nindent 4 }}
+    {{- with $gw.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with (include "universal-app.fullAnnotations" (dict "root" $ "local" $gw.annotations)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    - name: {{ $gw.parentRef.name }}
+      {{- if $gw.parentRef.namespace }}
+      namespace: {{ $gw.parentRef.namespace }}
+      {{- end }}
+      {{- if $gw.parentRef.sectionName }}
+      sectionName: {{ $gw.parentRef.sectionName }}
+      {{- end }}
+  {{- if and (not (or (eq $gw.kind "TCPRoute") (eq $gw.kind "UDPRoute") (eq $gw.kind "TLSRoute"))) $gw.hostnames }}
+  hostnames:
+    {{- toYaml $gw.hostnames | nindent 4 }}
+  {{- end }}
+  {{- with $gw.rules }}
+  rules:
+    {{- range . }}
+    - {{- with .matches }}
+      matches:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .filters }}
+      filters:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      backendRefs:
+        {{- range .backendRefs }}
+        - name: {{ coalesce .name (printf "%s-web" (include "universal-app.fullname" $)) }}
+          port: {{ .port }}
+          {{- if .weight }}
+          weight: {{ .weight }}
+          {{- end }}
+          {{- if .namespace }}
+          namespace: {{ .namespace }}
+          {{- end }}
+        {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}
