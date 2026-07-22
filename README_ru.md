@@ -1,5 +1,11 @@
 # universal-app Helm Chart
 
+<!-- markdownlint-disable MD033 -->
+<div align="center">
+  <img src="./icon.png" alt="universal-app-chart icon" width="256" />
+</div>
+<!-- markdownlint-enable MD033 -->
+
 > 🌐 [English version](README.md)
 
 Универсальный Helm-чарт для многокомпонентных приложений (Laravel framework, FastAPI, Web, Workers).  

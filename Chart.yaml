@@ -17,5 +17,6 @@ maintainers:
   - name: vampig
     email: vampig@gmail.com
     url: https://github.com/vampig
+icon: https://raw.githubusercontent.com/vampig/universal-app-chart/main/icon.png
 annotations:
   licenses: Apache-2.0

@@ -1,6 +1,12 @@
 # universal-app Helm Chart
 
-> 🇷🇺 [Русская версия](README_ru.md)
+<!-- markdownlint-disable MD033 -->
+<div align="center">
+  <img src="./icon.png" alt="universal-app-chart icon" width="256" />
+</div>
+<!-- markdownlint-enable MD033 -->
+
+> ![RU flag](https://flagcdn.com/24x18/ru.png) [Русская версия](README_ru.md)
 
 Universal Helm chart for multi-component applications (Laravel framework, FastAPI, Web, Workers).
 Built on the **values reference** principle - `values.yaml` is the single point of configuration.
