@@ -1,0 +1,65 @@
+name: Release universal-app-chart
+
+on:
+  push:
+    tags:
+      - "universal-app-chart-v*"
+
+env:
+  CHART_PATH: .
+  REGISTRY: ghcr.io
+  OCI_REPO: ghcr.io/${{ github.repository_owner }}/charts
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: "v3.15.3"
+
+      - name: Extract chart version from tag
+        id: tag
+        run: |
+          # tag format: universal-app-chart-v1.2.3
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#universal-app-chart-v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Chart.yaml version matches tag
+        run: |
+          CHART_VERSION=$(yq '.version' "${CHART_PATH}/Chart.yaml")
+          if [ "$CHART_VERSION" != "${{ steps.tag.outputs.version }}" ]; then
+            echo "Chart.yaml version ($CHART_VERSION) does not match tag version (${{ steps.tag.outputs.version }})"
+            exit 1
+          fi
+
+      - name: Lint chart
+        run: helm lint "${CHART_PATH}"
+
+      - name: Package chart
+        run: helm package "${CHART_PATH}" --destination ./dist
+
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "${REGISTRY}" \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Push chart to GHCR (OCI)
+        run: |
+          helm push "./dist/universal-app-chart-${{ steps.tag.outputs.version }}.tgz" "oci://${OCI_REPO}"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ./dist/*.tgz
+          generate_release_notes: true
