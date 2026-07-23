@@ -550,3 +550,10 @@ helm lint ./universal-app -f values.yaml
 helm upgrade --install myapp ./universal-app \
   --dry-run -f values.yaml
 ```
+
+---
+
+## TODO
+
+- Implement templating for the vanilla Gateway API's `ListenerSet`.
+- Implement templating for Envoy Gateway CRD's such as `SecurityPolicy`, `BackendTrafficPolicy`.
